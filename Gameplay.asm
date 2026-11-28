@@ -124,3 +124,210 @@ ENEMY_STATE_SLIDING equ 4
         push    %6
         call    DrawBox
 %endmacro
+
+start:
+        cld
+        mov     ah,4Ah
+        mov     bx,1000h
+        int     21h
+        jc      near memoryAllocationFailed
+        mov     ah,48h
+        mov     bx,0FA0h
+        int     21h
+        jc      near memoryAllocationFailed
+        mov     [frameBufferSegment],ax
+        call    InitializeGame
+        mov     ax,0013h
+        int     10h
+        call    SetGamePalette
+        call    InstallInterrupts
+        call    DisplayTitleScreen
+mainGameLoop:
+        call    WaitForFrame
+        mov     bl,[gameState]
+        xor     bh,bh
+        shl     bx,1
+        call    word [gameStateProcedureTable+bx]
+        cmp     byte [gameState],STATE_EXIT
+        jne     near mainGameLoop
+        jmp     ExitGame
+
+memoryAllocationFailed:
+        mov     dx,textMemoryError
+        mov     ah,9
+        int     21h
+        mov     ax,4C01h
+        int     21h
+
+ExitGame:
+        cli
+        mov     al,36h
+        out     43h,al
+        xor     al,al
+        out     40h,al
+        out     40h,al
+        push    ds
+        lds     dx,[originalTimerInterruptVector]
+        mov     ax,2508h
+        int     21h
+        pop     ds
+        push    ds
+        lds     dx,[originalKeyboardInterruptVector]
+        mov     ax,2509h
+        int     21h
+        pop     ds
+        sti
+        mov     ax,0003h
+        int     10h
+        mov     ax,4C00h
+        int     21h
+
+InitializeGame:
+        pusha
+        push    es
+        mov     si,gameSpriteData
+        mov     cx,SPRITE_COUNT*256
+.s:     lodsb
+        mov     di,spriteCharacterMap
+        push    cx
+        mov     cx,PALETTE_COUNT
+        repne   scasb
+        mov     al,PALETTE_COUNT-1
+        sub     al,cl
+        pop     cx
+        mov     [si-1],al
+        loop    .s
+        mov     si,originalLevelMap
+        mov     cx,LEVEL_WIDTH*LEVEL_HEIGHT
+.m:     lodsb
+        mov     di,levelCharacterMap
+        push    cx
+        mov     cx,16
+        repne   scasb
+        mov     al,15
+        sub     al,cl
+        pop     cx
+        mov     [si-1],al
+        loop    .m
+        mov     ax,1130h
+        mov     bh,3
+        int     10h
+        push    ds
+        push    es
+        pop     ds
+        mov     si,bp
+        push    cs
+        pop     es
+        mov     di,characterFontBuffer
+        mov     cx,512
+        rep     movsw
+        pop     ds
+        pop     es
+        popa
+        ret
+
+SetGamePalette:
+        pusha
+        mov     ax,1012h
+        xor     bx,bx
+        mov     cx,PALETTE_COUNT
+        mov     dx,gamePalette
+        int     10h
+        popa
+        ret
+
+InstallInterrupts:
+        pusha
+        push    es
+        mov     ax,3509h
+        int     21h
+        mov     [originalKeyboardInterruptVector],bx
+        mov     [originalKeyboardInterruptVector+2],es
+        mov     ax,3508h
+        int     21h
+        mov     [originalTimerInterruptVector],bx
+        mov     [originalTimerInterruptVector+2],es
+        pop     es
+        mov     ax,2509h
+        mov     dx,KeyboardHandler
+        int     21h
+        mov     ax,2508h
+        mov     dx,TimerHandler
+        int     21h
+        cli
+        mov     al,36h
+        out     43h,al
+        mov     ax,TIMER_DIVISOR
+        out     40h,al
+        mov     al,ah
+        out     40h,al
+        sti
+        popa
+        ret
+
+KeyboardHandler:
+        push    ax
+        push    bx
+        push    ds
+        push    cs
+        pop     ds
+        in      al,60h
+        cmp     al,0E0h
+        jne     near .not_e0
+        mov     byte [extendedKeyboardKeyFlag],1
+        jmp     .eoi
+.not_e0:
+        cmp     byte [extendedKeyboardKeyFlag],0
+        je      near .proc
+        mov     byte [extendedKeyboardKeyFlag],0
+        mov     ah,al
+        and     ah,7Fh
+        cmp     ah,2Ah
+        je      near .eoi
+        cmp     ah,36h
+        je      near .eoi
+.proc:  mov     bl,al
+        and     bl,7Fh
+        xor     bh,bh
+        test    al,80h
+        jnz     near .rel
+        cmp     byte [keyboardKeyState+bx],0
+        jne     near .held
+        mov     byte [keyboardKeyPress+bx],1
+.held:  mov     byte [keyboardKeyState+bx],1
+        jmp     .eoi
+.rel:   mov     byte [keyboardKeyState+bx],0
+.eoi:   mov     al,20h
+        out     20h,al
+        pop     ds
+        pop     bx
+        pop     ax
+        iret
+
+TimerHandler:
+        push    ax
+        push    ds
+        push    cs
+        pop     ds
+        inc     word [timerTickCount]
+        add     word [timerTickAccumulator],TIMER_DIVISOR
+        jc      near .chain
+        mov     al,20h
+        out     20h,al
+        pop     ds
+        pop     ax
+        iret
+.chain: pop     ds
+        pop     ax
+        jmp     far [cs:originalTimerInterruptVector]
+
+WaitForFrame:
+        push    ax
+        mov     ax,[previousTimerTick]
+.w:     hlt
+        cmp     ax,[timerTickCount]
+        je      near .w
+        mov     ax,[timerTickCount]
+        mov     [previousTimerTick],ax
+        pop     ax
+        ret
