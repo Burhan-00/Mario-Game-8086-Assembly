@@ -1,0 +1,32 @@
+# NASM and DOS build files
+*.COM
+*.com
+*.EXE
+*.exe
+*.OBJ
+*.obj
+*.o
+*.LST
+*.lst
+
+# Temporary and backup files
+*.tmp
+*.temp
+*.bak
+*~
+*.swp
+*.swo
+
+# Debug and emulator logs
+*.log
+stdout.txt
+stderr.txt
+
+# VS Code local settings
+.vscode/settings.json
+*.code-workspace
+
+# Windows and macOS files
+Thumbs.db
+desktop.ini
+.DS_Store
