@@ -331,3 +331,257 @@ WaitForFrame:
         mov     [previousTimerTick],ax
         pop     ax
         ret
+
+DrawGameSprite:
+        push    bp
+        mov     bp,sp
+        sub     sp,10
+        pusha
+        push    es
+        mov     es,[frameBufferSegment]
+        mov     ax,[bp+10]
+        xor     cx,cx
+        test    ax,ax
+        jns     near .xp
+        mov     cx,ax
+        neg     cx
+.xp:    mov     dx,SCREEN_WIDTH
+        sub     dx,ax
+        cmp     dx,16
+        jle     near .ce
+        mov     dx,16
+.ce:    sub     dx,cx
+        jle     near .done
+        mov     [bp-2],cx
+        mov     [bp-4],dx
+        add     ax,cx
+        mov     [bp-6],ax
+        mov     ax,[bp+6]
+        mov     [bp-8],ax
+        mov     word [bp-10],16
+        mov     bx,[bp+8]
+.row:   test    bx,bx
+        js      near .nextrow
+        cmp     bx,SCREEN_HEIGHT
+        jge     near .done
+        mov     di,bx
+        shl     di,6
+        mov     ax,bx
+        shl     ax,8
+        add     di,ax
+        add     di,[bp-6]
+        mov     si,[bp-8]
+        mov     cx,[bp-4]
+        test    word [bp+4],1
+        jnz     near .mir
+        add     si,[bp-2]
+        test    word [bp+4],2
+        jz      near .trn
+        rep     movsb
+        jmp     .nextrow
+.trn:   lodsb
+        test    al,al
+        jz      near .t1
+        mov     [es:di],al
+.t1:    inc     di
+        loop    .trn
+        jmp     .nextrow
+.mir:   add     si,15
+        sub     si,[bp-2]
+.m1:    mov     al,[si]
+        dec     si
+        test    al,al
+        jz      near .m2
+        mov     [es:di],al
+.m2:    inc     di
+        loop    .m1
+.nextrow:
+        add     word [bp-8],16
+        inc     bx
+        dec     word [bp-10]
+        jnz     near .row
+.done:  pop     es
+        popa
+        mov     sp,bp
+        pop     bp
+        ret     8
+
+DrawCharacter:
+        push    bp
+        mov     bp,sp
+        sub     sp,4
+        pusha
+        push    es
+        mov     es,[frameBufferSegment]
+        mov     si,[bp+8]
+        and     si,7Fh
+        shl     si,3
+        add     si,characterFontBuffer
+        mov     word [bp-2],8
+        mov     dx,[bp+10]
+.rowl:  mov     bl,[si]
+        inc     si
+        mov     ax,[bp+4]
+        mov     [bp-4],ax
+.sy:    mov     di,dx
+        shl     di,6
+        mov     ax,dx
+        shl     ax,8
+        add     di,ax
+        add     di,[bp+12]
+        mov     bh,80h
+        mov     cx,8
+.col:   test    bl,bh
+        jz      near .skp
+        push    cx
+        mov     cx,[bp+4]
+        mov     al,[bp+6]
+        rep     stosb
+        pop     cx
+        jmp     .nc
+.skp:   add     di,[bp+4]
+.nc:    shr     bh,1
+        loop    .col
+        inc     dx
+        dec     word [bp-4]
+        jnz     near .sy
+        dec     word [bp-2]
+        jnz     near .rowl
+        pop     es
+        popa
+        mov     sp,bp
+        pop     bp
+        ret     10
+
+DrawText:
+        push    bp
+        mov     bp,sp
+        pusha
+        mov     si,[bp+8]
+        mov     bx,[bp+12]
+.l:     mov     al,[si]
+        test    al,al
+        jz      near .e
+        inc     si
+        xor     ah,ah
+        push    bx
+        push word [bp+10]
+        push    ax
+        push word [bp+6]
+        push word [bp+4]
+        call    DrawCharacter
+        mov     ax,[bp+4]
+        shl     ax,3
+        add     bx,ax
+        jmp     .l
+.e:     popa
+        pop     bp
+        ret     10
+
+DrawNumber:
+        push    bp
+        mov     bp,sp
+        sub     sp,4
+        pusha
+        mov     ax,[bp+12]
+        mov     [bp-2],ax
+        mov     ax,[bp+10]
+        mov     [bp-4],ax
+        mov     cx,[bp+8]
+        mov     bx,10
+.div:   mov     ax,[bp-4]
+        xor     dx,dx
+        div     bx
+        mov     [bp-4],ax
+        mov     ax,[bp-2]
+        div     bx
+        mov     [bp-2],ax
+        push    dx
+        loop    .div
+        mov     cx,[bp+8]
+        mov     si,[bp+16]
+.pr:    pop     ax
+        add     al,'0'
+        xor     ah,ah
+        push    si
+        push word [bp+14]
+        push    ax
+        push word [bp+6]
+        push word [bp+4]
+        call    DrawCharacter
+        mov     ax,[bp+4]
+        shl     ax,3
+        add     si,ax
+        loop    .pr
+        popa
+        mov     sp,bp
+        pop     bp
+        ret     14
+
+GetLevelTile:
+        push    bp
+        mov     bp,sp
+        push    bx
+        push    cx
+        push    dx
+        mov     bx,[bp+4]
+        mov     ax,[bp+6]
+        test    bx,bx
+        js      near .sky
+        cmp     bx,192
+        jae     near .sky
+        test    ax,ax
+        js      near .wall
+        cmp     ax,LEVEL_WIDTH*TILE_SIZE
+        jae     near .wall
+        shr     bx,4
+        shr     ax,4
+        mov     cx,ax
+        mov     ax,bx
+        mov     bx,LEVEL_WIDTH
+        mul     bx
+        add     ax,cx
+        mov     bx,ax
+        mov     al,[levelTileMap+bx]
+        xor     ah,ah
+        jmp     .out
+.sky:   xor     ax,ax
+        jmp     .out
+.wall:  mov     ax,1
+.out:   pop     dx
+        pop     cx
+        pop     bx
+        pop     bp
+        ret     4
+
+DrawTile:
+        push    bp
+        mov     bp,sp
+        pusha
+        mov     bx,[bp+8]
+        xor     ax,ax
+        mov     al,[tileSpriteMap+bx]
+        shl     ax,8
+        add     ax,gameSpriteData
+        mov     dx,2
+        cmp     bx,11
+        jb      near .go
+        cmp     bx,13
+        ja      near .go
+        xor     dx,dx
+.go:    push word [bp+6]
+        push word [bp+4]
+        push    ax
+        push    dx
+        call    DrawGameSprite
+        popa
+        pop     bp
+        ret     6
+
+
+
+
+
+
+
+%include "levels.asm"
