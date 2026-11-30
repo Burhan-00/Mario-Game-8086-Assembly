@@ -578,7 +578,163 @@ DrawTile:
         pop     bp
         ret     6
 
+DrawLevelTiles:
+        push    bp
+        mov     bp,sp
+        sub     sp,4
+        pusha
+        mov     ax,[cameraPositionX]
+        mov     dx,ax
+        shr     ax,4
+        and     dx,15
+        mov     [bp-2],ax
+        mov     [bp-4],dx
+        xor     bx,bx
+.col:   mov     ax,[bp-2]
+        add     ax,bx
+        cmp     ax,LEVEL_WIDTH
+        jge     near .done
+        mov     si,levelTileMap+LEVEL_WIDTH
+        add     si,ax
+        mov     di,bx
+        shl     di,4
+        sub     di,[bp-4]
+        mov     cx,1
+.row:   mov     al,[si]
+        test    al,al
+        jz      near .nxt
+        xor     ah,ah
+        push    ax
+        push    di
+        mov     ax,cx
+        shl     ax,4
+        push    ax
+        call    DrawTile
+.nxt:   add     si,LEVEL_WIDTH
+        inc     cx
+        cmp     cx,LEVEL_HEIGHT
+        jb      near .row
+        inc     bx
+        cmp     bx,21
+        jb      near .col
+.done:  popa
+        mov     sp,bp
+        pop     bp
+        ret
 
+DrawEnemies:
+        pusha
+        mov     bx,enemyRecords
+        mov     cx,ENEMY_RECORD_COUNT
+.l:     mov     al,[bx+ENEMY_TYPE_OFFSET]
+        test    al,al
+        jz      near .n
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_WAITING
+        je      near .n
+        mov     dx,[bx+ENEMY_POSITION_X_OFFSET]
+        sub     dx,[cameraPositionX]
+        cmp     dx,-15
+        jl      near .n
+        cmp     dx,SCREEN_WIDTH
+        jge     near .n
+        xor     di,di
+        cmp     al,ENEMY_TYPE_GOOMBA
+        jne     near .k
+        mov     si,7
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_FLATTENED
+        jne     near .gw
+        mov     si,8
+        jmp     .draw
+.gw:    test    word [gameFrameCount],8
+        jz      near .draw
+        mov     di,1
+        jmp     .draw
+.k:     cmp     al,ENEMY_TYPE_KOOPA
+        jne     near .m
+        mov     si,9
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_WALKING
+        jne     near .shell
+        cmp     byte [bx+ENEMY_DIRECTION_OFFSET],0
+        jne     near .draw
+        mov     di,1
+        jmp     .draw
+.shell: mov     si,10
+        jmp     .draw
+.m:     cmp     al,ENEMY_TYPE_MUSHROOM
+        jne     near .p
+        mov     si,11
+        jmp     .draw
+.p:     mov     si,12
+.draw:  mov     ax,si
+        shl     ax,8
+        add     ax,gameSpriteData
+        push    dx
+        push word [bx+ENEMY_POSITION_Y_OFFSET]
+        push    ax
+        push    di
+        call    DrawGameSprite
+.n:     add     bx,ENEMY_RECORD_SIZE
+        dec     cx
+        jnz     near .l
+        popa
+        ret
+
+DrawPlayer:
+        pusha
+        cmp     byte [marioIsHidden],0
+        jne     near .done
+        cmp     word [playerInvulnerabilityTimer],0
+        je      near .vis
+        test    word [gameFrameCount],1
+        jz      near .done
+.vis:   mov     bx,2
+        cmp     byte [marioIsOnGround],0
+        je      near .pose
+        xor     bx,bx
+        mov     ax,[marioVelocityX]
+        test    ax,ax
+        jns     near .a
+        neg     ax
+.a:     cmp     ax,20h
+        jb      near .pose
+        test    word [gameFrameCount],4
+        jz      near .pose
+        mov     bx,1
+.pose:  mov     dx,[marioPositionX]
+        sub     dx,[cameraPositionX]
+        xor     di,di
+        cmp     byte [marioFacingDirection],0
+        je      near .nf
+        mov     di,1
+.nf:    cmp     byte [marioPowerForm],0
+        jne     near .super
+        mov     ax,bx
+        shl     ax,8
+        add     ax,gameSpriteData
+        push    dx
+        push word [marioPositionY]
+        push    ax
+        push    di
+        call    DrawGameSprite
+        jmp     .done
+.super: push    dx
+        push word [marioPositionY]
+        push    gameSpriteData+3*256
+        push    di
+        call    DrawGameSprite
+        mov     ax,bx
+        add     ax,4
+        shl     ax,8
+        add     ax,gameSpriteData
+        mov     cx,[marioPositionY]
+        add     cx,16
+        push    dx
+        push    cx
+        push    ax
+        push    di
+        call    DrawGameSprite
+.done:  popa
+        ret
 
 
 
