@@ -736,6 +736,223 @@ DrawPlayer:
 .done:  popa
         ret
 
+DrawStatusBar:
+        pusha
+        DRAW_FILLED_RECTANGLE    0,0,320,16,0
+        DRAW_FILLED_RECTANGLE    0,192,320,8,0
+        DRAW_TEXT    8,0,textScoreLabel,8,1
+        DRAW_TEXT    72,0,textCoinsLabel,8,1
+        DRAW_TEXT    128,0,textWorldLabel,8,1
+        DRAW_TEXT    184,0,textTimeLabel,8,1
+        DRAW_TEXT    224,0,textLivesLabel,8,1
+        DRAW_TEXT    272,0,textHealthLabel,8,1
+        DRAW_NUMBER     8,8,word [playerScore],word [playerScore+2],6,10,1
+        DRAW_TEXT    72,8,textMultiplier,10,1
+        DRAW_NUMBER     80,8,word [coinCount],0,2,10,1
+        DRAW_TEXT    128,8,textWorldNumber,10,1
+        DRAW_NUMBER     184,8,word [timeLeft],0,3,10,1
+        DRAW_TEXT    224,8,textMultiplier,10,1
+        mov     ax,1
+        cmp     word [lifeCount],10
+        jb      near .d1
+        mov     ax,2
+.d1:    DRAW_NUMBER     232,8,word [lifeCount],0,ax,10,1
+        mov     ax,2
+        push    272
+        push    8
+        push    3
+        push    ax
+        push    1
+        call    DrawCharacter
+        mov     ax,2
+        cmp     byte [marioHealth],2
+        jae     near .h2
+        mov     ax,14
+.h2:    push    284
+        push    8
+        push    3
+        push    ax
+        push    1
+        call    DrawCharacter
+        popa
+        ret
+
+DrawGameScreen:
+        call    ClearGraphicsBuffer
+        call    DrawLevelTiles
+        call    DrawEnemies
+        call    DrawPlayer
+        call    DrawStatusBar
+        ret
+
+DrawColorTest:
+        pusha
+        DRAW_FILLED_RECTANGLE    0,0,320,200,0
+        xor     si,si
+.c:     mov     ax,si
+        xor     dx,dx
+        mov     bx,6
+        div     bx
+        mov     bx,dx
+        mov     di,ax
+        mov     ax,bx
+        mov     dx,50
+        mul     dx
+        add     ax,12
+        push    ax
+        mov     ax,di
+        mov     dx,50
+        mul     dx
+        add     ax,20
+        push    ax
+        push    40
+        push    40
+        push    si
+        call    DrawRectangle
+        inc     si
+        cmp     si,PALETTE_COUNT
+        jb      near .c
+        xor     bx,bx
+.px:    push    bx
+        push    190
+        mov     ax,bx
+        and     ax,15
+        inc     ax
+        push    ax
+        call    DrawPixel
+        inc     bx
+        cmp     bx,SCREEN_WIDTH
+        jb      near .px
+        DRAW_TEXT    80,172,textColorTest,10,1
+        popa
+        ret
+
+DrawTitleScreen:
+        pusha
+        cmp     byte [keyboardKeyState+KEY_T],0
+        je      near .norm
+        call    DrawColorTest
+        jmp     .done
+.norm:  call    ClearGraphicsBuffer
+        DRAW_FILLED_RECTANGLE    16,152,288,8,6
+        DRAW_FILLED_RECTANGLE    16,160,288,24,4
+        xor     bx,bx
+.bt:    push    2
+        push    bx
+        push    0
+        call    DrawTile
+        push    2
+        push    bx
+        push    184
+        call    DrawTile
+        add     bx,16
+        cmp     bx,SCREEN_WIDTH
+        jb      near .bt
+        mov     bx,16
+.bs:    push    2
+        push    0
+        push    bx
+        call    DrawTile
+        push    2
+        push    304
+        push    bx
+        call    DrawTile
+        add     bx,16
+        cmp     bx,176
+        jbe     near .bs
+        push    40
+        push    136
+        push    gameSpriteData
+        push    0
+        call    DrawGameSprite
+        push    260
+        push    136
+        push    gameSpriteData+7*256
+        push    0
+        call    DrawGameSprite
+        DRAW_TEXT    30,22,textGameTitle,5,3
+        DRAW_TEXT    28,20,textGameTitle,2,3
+        DRAW_TEXT    72,52,textGameSubtitle,10,2
+        DRAW_TEXT    24,74,textControlHint,10,1
+        DRAW_BOX     60,88,200,56,10,0
+        mov     ax,10
+        mov     dx,10
+        cmp     byte [menuSelection],0
+        jne     near .s1
+        mov     ax,8
+        jmp     .go
+.s1:    mov     dx,8
+.go:    DRAW_TEXT    86,96,textStartGame,ax,2
+        DRAW_TEXT    86,120,textExitGame,dx,2
+        mov     ax,96
+        cmp     byte [menuSelection],0
+        je      near .cu
+        mov     ax,120
+.cu:    DRAW_TEXT    68,ax,textMenuCursor,8,2
+        DRAW_TEXT    36,168,textMemberRollNumbers,8,1
+.done:  popa
+        ret
+
+DrawLifeLostScreen:
+        pusha
+        DRAW_FILLED_RECTANGLE    0,0,320,200,0
+        DRAW_TEXT    52,36,textWorldOneOne,10,3
+        push    100
+        push    90
+        push    gameSpriteData
+        push    0
+        call    DrawGameSprite
+        DRAW_TEXT    140,92,textMultiplier,10,3
+        DRAW_NUMBER     170,92,word [lifeCount],0,1,10,3
+        DRAW_TEXT    80,140,textLivesLeft,8,2
+        popa
+        ret
+
+DrawGameOverScreen:
+        pusha
+        DRAW_FILLED_RECTANGLE    0,0,320,200,0
+        DRAW_BOX     24,16,272,168,2,0
+        DRAW_TEXT    52,56,textGameOver,2,3
+        DRAW_TEXT    72,104,textFinalScore,10,1
+        DRAW_NUMBER     176,104,word [playerScore],word [playerScore+2],6,10,1
+        DRAW_TEXT    88,128,textCoinsCount,8,1
+        DRAW_NUMBER     144,128,word [coinCount],0,2,8,1
+        DRAW_TEXT    176,128,textTimeCount,8,1
+        DRAW_NUMBER     224,128,word [timeLeft],0,3,8,1
+        DRAW_TEXT    60,156,textPressEnterForTitle,6,1
+        popa
+        ret
+
+DrawLevelCompleteScreen:
+        pusha
+        DRAW_FILLED_RECTANGLE    0,0,320,200,16
+        DRAW_BOX     16,12,288,150,8,16
+        DRAW_TEXT    40,28,textLevelComplete,8,2
+        DRAW_TEXT    48,64,textScoreLabel,10,1
+        DRAW_NUMBER     150,64,word [previousLevelScore],word [previousLevelScore+2],6,10,1
+        DRAW_TEXT    48,80,textCoinsLabel,10,1
+        DRAW_TEXT    150,80,textMultiplier,10,1
+        DRAW_NUMBER     166,80,word [coinCount],0,2,10,1
+        DRAW_TEXT    48,96,textTimeLeft,10,1
+        DRAW_NUMBER     150,96,word [timeLeft],0,3,10,1
+        DRAW_TEXT    182,96,textTimeMultiplier,10,1
+        DRAW_NUMBER     238,96,word [scoreBonus],0,5,10,1
+        DRAW_TEXT    48,112,textTimeBonus,10,1
+        DRAW_TEXT    150,112,textPlusSign,10,1
+        DRAW_NUMBER     166,112,word [scoreBonus],0,5,10,1
+        DRAW_TEXT    48,132,textFinalScoreLabel,8,1
+        DRAW_NUMBER     150,132,word [playerScore],word [playerScore+2],6,8,1
+        DRAW_TEXT    48,164,textPressEnterToContinue,6,1
+        popa
+        ret
+
+DrawPauseScreenBox:
+        pusha
+        DRAW_BOX     80,76,160,48,10,0
+        DRAW_TEXT    112,84,textPaused,8,2
+        DRAW_TEXT    92,108,textPressPToResume,10,1
+        popa
+        ret
 
 
 
