@@ -649,3 +649,348 @@ UpdateCamera:
         mov     word [marioVelocityX],0
 .r:     pop     ax
         ret
+
+CheckEnemyBlocked:
+        push    bp
+        mov     bp,sp
+        push    bx
+        push    cx
+        push    si
+        mov     si,[bp+4]
+        mov     bx,enemyRecords
+        mov     cx,ENEMY_RECORD_COUNT
+.l:     cmp     bx,si
+        je      near .n
+        mov     al,[bx+ENEMY_TYPE_OFFSET]
+        cmp     al,ENEMY_TYPE_GOOMBA
+        jb      near .n
+        cmp     al,ENEMY_TYPE_KOOPA
+        ja      near .n
+        mov     al,[bx+ENEMY_STATE_OFFSET]
+        cmp     al,ENEMY_STATE_WALKING
+        je      near .chk
+        cmp     al,ENEMY_STATE_SHELL
+        jne     near .n
+.chk:   mov     ax,[bx+ENEMY_POSITION_X_OFFSET]
+        sub     ax,[si+ENEMY_POSITION_X_OFFSET]
+        jns     near .a1
+        neg     ax
+.a1:    cmp     ax,14
+        jge     near .n
+        mov     ax,[bx+ENEMY_POSITION_Y_OFFSET]
+        sub     ax,[si+ENEMY_POSITION_Y_OFFSET]
+        jns     near .a2
+        neg     ax
+.a2:    cmp     ax,12
+        jge     near .n
+        mov     ax,1
+        jmp     .out
+.n:     add     bx,ENEMY_RECORD_SIZE
+        loop    .l
+        xor     ax,ax
+.out:   pop     si
+        pop     cx
+        pop     bx
+        pop     bp
+        ret     2
+
+CheckShellHitEnemy:
+        push    bp
+        mov     bp,sp
+        pusha
+        mov     si,[bp+4]
+        mov     bx,enemyRecords
+        mov     cx,ENEMY_RECORD_COUNT
+.l:     cmp     bx,si
+        je      near .n
+        mov     al,[bx+ENEMY_TYPE_OFFSET]
+        cmp     al,ENEMY_TYPE_GOOMBA
+        jb      near .n
+        cmp     al,ENEMY_TYPE_KOOPA
+        ja      near .n
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_WAITING
+        je      near .n
+        mov     ax,[bx+ENEMY_POSITION_X_OFFSET]
+        sub     ax,[si+ENEMY_POSITION_X_OFFSET]
+        jns     near .a1
+        neg     ax
+.a1:    cmp     ax,14
+        jge     near .n
+        mov     ax,[bx+ENEMY_POSITION_Y_OFFSET]
+        sub     ax,[si+ENEMY_POSITION_Y_OFFSET]
+        jns     near .a2
+        neg     ax
+.a2:    cmp     ax,12
+        jge     near .n
+        mov     byte [bx+ENEMY_TYPE_OFFSET],0
+        push    500
+        call    IncreasePlayerScore
+.n:     add     bx,ENEMY_RECORD_SIZE
+        dec     cx
+        jnz     near .l
+        popa
+        pop     bp
+        ret     2
+
+MoveSingleEnemy:
+        push    bp
+        mov     bp,sp
+        pusha
+        mov     bx,[bp+4]
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_FLATTENED
+        jne     near .nf
+        dec     word [bx+ENEMY_TIMER_OFFSET]
+        jnz     near .ret
+        mov     byte [bx+ENEMY_TYPE_OFFSET],0
+        jmp     .ret
+.nf:    cmp     word [bx+ENEMY_TIMER_OFFSET],0
+        je      near .t0
+        dec     word [bx+ENEMY_TIMER_OFFSET]
+.t0:
+        mov     ax,[bx+ENEMY_VELOCITY_Y_OFFSET]
+        add     ax,GRAVITY
+        cmp     ax,MAX_FALL_SPEED
+        jle     near .gok
+        mov     ax,MAX_FALL_SPEED
+.gok:   mov     [bx+ENEMY_VELOCITY_Y_OFFSET],ax
+        mov     al,[bx+ENEMY_VELOCITY_Y_OFFSET]
+        add     [bx+ENEMY_POSITION_Y_FRACTION_OFFSET],al
+        mov     al,[bx+ENEMY_VELOCITY_Y_OFFSET+1]
+        cbw
+        adc     [bx+ENEMY_POSITION_Y_OFFSET],ax
+        cmp     word [bx+ENEMY_POSITION_Y_OFFSET],200
+        jl      near .inmap
+        mov     byte [bx+ENEMY_TYPE_OFFSET],0
+        jmp     .ret
+.inmap: mov     ax,[bx+ENEMY_VELOCITY_Y_OFFSET]
+        test    ax,ax
+        js      near .vend
+        mov     dx,[bx+ENEMY_POSITION_Y_OFFSET]
+        add     dx,16
+        mov     ax,[bx+ENEMY_POSITION_X_OFFSET]
+        add     ax,3
+        push    ax
+        push    dx
+        call    IsSolidLevelTile
+        test    ax,ax
+        jnz     near .land
+        mov     ax,[bx+ENEMY_POSITION_X_OFFSET]
+        add     ax,12
+        push    ax
+        push    dx
+        call    IsSolidLevelTile
+        test    ax,ax
+        jz      near .vend
+.land:  mov     ax,dx
+        shr     ax,4
+        shl     ax,4
+        sub     ax,16
+        mov     [bx+ENEMY_POSITION_Y_OFFSET],ax
+        mov     byte [bx+ENEMY_POSITION_Y_FRACTION_OFFSET],0
+        mov     word [bx+ENEMY_VELOCITY_Y_OFFSET],0
+.vend:  cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_SHELL
+        je      near .ret
+        mov     dx,GOOMBA_SPEED
+        mov     al,[bx+ENEMY_TYPE_OFFSET]
+        cmp     al,ENEMY_TYPE_KOOPA
+        jne     near .t1
+        mov     dx,KOOPA_SPEED
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_SLIDING
+        jne     near .spd
+        mov     dx,SHELL_SPEED
+        jmp     .spd
+.t1:    cmp     al,ENEMY_TYPE_MUSHROOM
+        jne     near .spd
+        mov     dx,MUSHROOM_SPEED
+.spd:   cmp     byte [bx+ENEMY_DIRECTION_OFFSET],0
+        je      near .dok
+        neg     dx
+.dok:   mov     si,[bx+ENEMY_POSITION_X_OFFSET]
+        mov     al,[bx+ENEMY_POSITION_X_FRACTION_OFFSET]
+        xor     ah,ah
+        mov     di,ax
+        add     [bx+ENEMY_POSITION_X_FRACTION_OFFSET],dl
+        mov     al,dh
+        cbw
+        adc     [bx+ENEMY_POSITION_X_OFFSET],ax
+        mov     ax,[bx+ENEMY_POSITION_X_OFFSET]
+        cmp     byte [bx+ENEMY_DIRECTION_OFFSET],0
+        jne     near .wl
+        add     ax,15
+.wl:    push    ax
+        push word [bx+ENEMY_POSITION_Y_OFFSET]
+        push    16
+        call    CheckPlayerSolidCollision
+        test    ax,ax
+        jnz     near .blocked
+        cmp     byte [bx+ENEMY_TYPE_OFFSET],ENEMY_TYPE_KOOPA
+        jne     near .noledge
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_WALKING
+        jne     near .noledge
+        cmp     word [bx+ENEMY_VELOCITY_Y_OFFSET],0
+        jne     near .noledge
+        mov     ax,[bx+ENEMY_POSITION_X_OFFSET]
+        cmp     byte [bx+ENEMY_DIRECTION_OFFSET],0
+        jne     near .el
+        add     ax,15
+.el:    mov     dx,[bx+ENEMY_POSITION_Y_OFFSET]
+        add     dx,16
+        push    ax
+        push    dx
+        call    IsSolidLevelTile
+        test    ax,ax
+        jz      near .blocked
+.noledge:
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_SLIDING
+        je      near .slide
+        cmp     byte [bx+ENEMY_TYPE_OFFSET],ENEMY_TYPE_MUSHROOM
+        je      near .ret
+        push    bx
+        call    CheckEnemyBlocked
+        test    ax,ax
+        jnz     near .blocked
+        jmp     .ret
+.slide: push    bx
+        call    CheckShellHitEnemy
+        jmp     .ret
+.blocked:
+        mov     [bx+ENEMY_POSITION_X_OFFSET],si
+        mov     ax,di
+        mov     [bx+ENEMY_POSITION_X_FRACTION_OFFSET],al
+        xor     byte [bx+ENEMY_DIRECTION_OFFSET],1
+.ret:   popa
+        pop     bp
+        ret     2
+
+UpdateAllEnemies:
+        pusha
+        mov     bx,enemyRecords
+        mov     cx,ENEMY_RECORD_COUNT
+.loop:  mov     al,[bx+ENEMY_TYPE_OFFSET]
+        test    al,al
+        jz      near .next
+        cmp     al,ENEMY_TYPE_POP
+        je      near .pop
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_WAITING
+        jne     near .active
+        mov     ax,[cameraPositionX]
+        add     ax,SCREEN_WIDTH+TILE_SIZE
+        cmp     [bx+ENEMY_POSITION_X_OFFSET],ax
+        jge     near .next
+        mov     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_WALKING
+        mov     byte [bx+ENEMY_DIRECTION_OFFSET],1
+.active:
+        mov     ax,[cameraPositionX]
+        sub     ax,32
+        cmp     [bx+ENEMY_POSITION_X_OFFSET],ax
+        jl      near .remove
+        push    bx
+        call    MoveSingleEnemy
+        jmp     .next
+.pop:   dec     word [bx+ENEMY_TIMER_OFFSET]
+        jz      near .remove
+        cmp     word [bx+ENEMY_TIMER_OFFSET],12
+        jbe     near .dn
+        sub     word [bx+ENEMY_POSITION_Y_OFFSET],3
+        jmp     .next
+.dn:    add     word [bx+ENEMY_POSITION_Y_OFFSET],3
+        jmp     .next
+.remove:
+        mov     byte [bx+ENEMY_TYPE_OFFSET],0
+.next:  add     bx,ENEMY_RECORD_SIZE
+        dec     cx
+        jnz     near .loop
+        popa
+        ret
+
+CheckMarioEnemyCollisions:
+        pusha
+        mov     bx,enemyRecords
+        mov     cx,ENEMY_RECORD_COUNT
+.loop:  mov     al,[bx+ENEMY_TYPE_OFFSET]
+        cmp     al,ENEMY_TYPE_GOOMBA
+        jb      near .next
+        cmp     al,ENEMY_TYPE_MUSHROOM
+        ja      near .next
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_WAITING
+        je      near .next
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_FLATTENED
+        je      near .next
+        mov     ax,[marioPositionX]
+        add     ax,2
+        push    ax
+        push word [marioPositionY]
+        push    12
+        push word [marioHeight]
+        push word [bx+ENEMY_POSITION_X_OFFSET]
+        push word [bx+ENEMY_POSITION_Y_OFFSET]
+        push    16
+        push    16
+        call    CheckObjectRectangleOverlap
+        test    ax,ax
+        jz      near .next
+        cmp     byte [bx+ENEMY_TYPE_OFFSET],ENEMY_TYPE_MUSHROOM
+        je      near .mush
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_SHELL
+        je      near .shell
+        cmp     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_SLIDING
+        jne     near .stomp?
+        cmp     word [bx+ENEMY_TIMER_OFFSET],0
+        jne     near .next
+.stomp?:
+        mov     ax,[marioVelocityY]
+        test    ax,ax
+        jle     near .side
+        mov     ax,[bx+ENEMY_POSITION_Y_OFFSET]
+        add     ax,8
+        cmp     [previousMarioFeetPosition],ax
+        jg      near .side
+        cmp     byte [bx+ENEMY_TYPE_OFFSET],ENEMY_TYPE_GOOMBA
+        jne     near .kstomp
+        mov     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_FLATTENED
+        mov     word [bx+ENEMY_TIMER_OFFSET],FRAMES_PER_SECOND
+        jmp     .sdone
+.kstomp:
+        mov     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_SHELL
+        mov     word [bx+ENEMY_TIMER_OFFSET],0
+.sdone: call    GiveEnemyStompPoints
+        mov     word [marioVelocityY],ENEMY_STOMP_SPEED
+        cmp     byte [keyboardKeyState+KEY_SPACE],0
+        je      near .nb
+        mov     word [marioVelocityY],SHELL_STOMP_SPEED
+.nb:    mov     ax,[bx+ENEMY_POSITION_Y_OFFSET]
+        sub     ax,[marioHeight]
+        mov     [marioPositionY],ax
+        mov     byte [marioPositionYFraction],0
+        mov     byte [marioIsOnGround],0
+        jmp     .next
+.side:  cmp     word [playerInvulnerabilityTimer],0
+        jne     near .next
+        call    HurtMarioPlayer
+        jmp     .next
+.shell: cmp     word [bx+ENEMY_TIMER_OFFSET],0
+        jne     near .next
+        mov     byte [bx+ENEMY_STATE_OFFSET],ENEMY_STATE_SLIDING
+        mov     word [bx+ENEMY_TIMER_OFFSET],8
+        mov     byte [bx+ENEMY_DIRECTION_OFFSET],0
+        mov     ax,[marioPositionX]
+        add     ax,8
+        mov     dx,[bx+ENEMY_POSITION_X_OFFSET]
+        add     dx,8
+        cmp     ax,dx
+        jl      near .kd
+        mov     byte [bx+ENEMY_DIRECTION_OFFSET],1
+.kd:    push    400
+        call    IncreasePlayerScore
+        jmp     .next
+.mush:  mov     byte [bx+ENEMY_TYPE_OFFSET],0
+        push    1000
+        call    IncreasePlayerScore
+        cmp     byte [marioPowerForm],0
+        jne     near .next
+        call    PowerUpMario
+.next:  add     bx,ENEMY_RECORD_SIZE
+        dec     cx
+        jnz     near .loop
+        popa
+        ret
