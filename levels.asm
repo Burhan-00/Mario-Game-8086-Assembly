@@ -994,3 +994,468 @@ CheckMarioEnemyCollisions:
         jnz     near .loop
         popa
         ret
+; ============================================================
+; PART 4: GAME STATES, LEVEL MANAGEMENT AND LEVEL 2
+; ============================================================
+
+DisplayTitleScreen:
+        mov     byte [gameState],STATE_TITLE
+        mov     byte [menuSelection],0
+        call    ClearKeyboardPressBuffer
+        ret
+
+ResetLevelData:
+        pusha
+        mov     si,originalLevelMap
+        mov     di,levelTileMap
+        mov     cx,LEVEL_WIDTH*LEVEL_HEIGHT/2
+        rep     movsw
+        mov     si,initialEnemyRecords
+        mov     di,enemyRecords
+        mov     cx,ENEMY_RECORD_COUNT*ENEMY_RECORD_SIZE/2
+        rep     movsw
+        mov     word [marioPositionX],32
+        mov     byte [marioPositionXFraction],0
+        mov     word [marioPositionY],144
+        mov     byte [marioPositionYFraction],0
+        mov     word [marioVelocityX],0
+        mov     word [marioVelocityY],0
+        mov     byte [marioFacingDirection],0
+        mov     byte [marioIsOnGround],0
+        mov     byte [marioPowerForm],0
+        mov     byte [marioHealth],1
+        mov     word [marioHeight],16
+        mov     word [playerInvulnerabilityTimer],0
+        mov     byte [enemyStompChain],0
+        mov     byte [jumpKeyLatch],0
+        mov     byte [marioDeathRequested],0
+        mov     byte [levelFlagFound],0
+        mov     byte [marioIsHidden],0
+        mov     word [cameraPositionX],0
+        mov     word [timeLeft],300
+        mov     byte [secondTickCounter],0
+        call    ApplyCurrentLevelData       ; LEVEL 2 HOOK
+        popa
+        ret
+
+StartNewGameSession:
+        mov     word [playerScore],0
+        mov     word [playerScore+2],0
+        mov     word [coinCount],0
+        mov     word [lifeCount],3
+        mov     byte [currentLevelNumber],0 ; LEVEL 2 HOOK
+        call    ResetLevelData
+        mov     byte [gameState],STATE_PLAYING
+        call    ClearKeyboardPressBuffer
+        ret
+
+StartPlayerDeathSequence:
+        push    bp
+        mov     bp,sp
+        mov     byte [gameState],STATE_DYING
+        mov     word [deathTimer],0
+        mov     word [marioVelocityX],0
+        mov     word [marioVelocityY],0
+        mov     word [playerInvulnerabilityTimer],0
+        mov     byte [marioIsOnGround],0
+        mov     byte [marioPositionYFraction],0
+        cmp     word [bp+4],0
+        je      near .pit
+        mov     word [marioVelocityY],PLAYER_DEATH_JUMP_SPEED
+.pit:   pop     bp
+        ret     2
+
+StartLevelWinSequence:
+        pusha
+        mov     ax,[marioPositionY]
+        add     ax,[marioHeight]
+        dec     ax
+        shr     ax,4
+        cmp     ax,11
+        jbe     near .ok
+        mov     ax,11
+.ok:    mov     bx,ax
+        shl     bx,1
+        push word [flagpoleScoreTable+bx]
+        call    IncreasePlayerScore
+        mov     byte [gameState],STATE_WINNING
+        mov     byte [winPhase],0
+        mov     word [winTimer],0
+        mov     ax,[levelFlagColumn]
+        shl     ax,4
+        sub     ax,12
+        mov     [marioPositionX],ax
+        mov     byte [marioPositionXFraction],0
+        mov     word [marioVelocityX],0
+        mov     word [marioVelocityY],0
+        mov     byte [marioIsOnGround],1
+        mov     word [playerInvulnerabilityTimer],0
+        popa
+        ret
+
+CompleteCurrentLevel:
+        pusha
+        mov     ax,[playerScore]
+        mov     [previousLevelScore],ax
+        mov     ax,[playerScore+2]
+        mov     [previousLevelScore+2],ax
+        mov     ax,[timeLeft]
+        mov     dx,50
+        mul     dx
+        mov     [scoreBonus],ax
+        push    ax
+        call    IncreasePlayerScore
+        mov     byte [gameState],STATE_LEVEL_COMPLETE
+        call    ClearKeyboardPressBuffer
+        popa
+        ret
+
+HandleTitleState:
+        IF_KEY_PRESSED   KEY_UP,.toggle
+        IF_KEY_PRESSED   KEY_DOWN,.toggle
+        IF_KEY_PRESSED   KEY_ENTER,.enter
+        IF_KEY_PRESSED   KEY_ESCAPE,.exit
+        jmp     .draw
+.toggle:
+        xor     byte [menuSelection],1
+        jmp     .draw
+.enter: cmp     byte [menuSelection],0
+        jne     near .exit
+        call    StartNewGameSession
+        ret
+.exit:  mov     byte [gameState],STATE_EXIT
+        ret
+.draw:  call    DrawTitleScreen
+        call    DisplayGraphicsBuffer
+        ret
+
+HandlePlayingState:
+        IF_KEY_PRESSED   KEY_P,.pause
+        IF_KEY_PRESSED   KEY_ESCAPE,.title
+        inc     word [gameFrameCount]
+        call    UpdateMarioPlayer
+        call    UpdateAllEnemies
+        call    CheckMarioEnemyCollisions
+        call    ApplyLevelTileEffects
+        inc     byte [secondTickCounter]
+        cmp     byte [secondTickCounter],FRAMES_PER_SECOND
+        jb      near .nosec
+        mov     byte [secondTickCounter],0
+        cmp     word [timeLeft],0
+        je      near .nosec
+        dec     word [timeLeft]
+.nosec: cmp     word [playerInvulnerabilityTimer],0
+        je      near .noinv
+        dec     word [playerInvulnerabilityTimer]
+.noinv: cmp     byte [marioDeathRequested],0
+        jne     near .hop
+        cmp     word [marioPositionY],192
+        jge     near .pit
+        cmp     word [timeLeft],0
+        je      near .hop
+        cmp     byte [levelFlagFound],0
+        jne     near .win
+        jmp     .cam
+.hop:   push    1
+        call    StartPlayerDeathSequence
+        jmp     .cam
+.pit:   push    0
+        call    StartPlayerDeathSequence
+        jmp     .cam
+.win:   call    StartLevelWinSequence
+.cam:   call    UpdateCamera
+        call    DrawGameScreen
+        call    DisplayGraphicsBuffer
+        ret
+.pause: mov     byte [gameState],STATE_PAUSED
+        call    DrawPauseScreenBox
+        call    DisplayGraphicsBuffer
+        ret
+.title: call    DisplayTitleScreen
+        ret
+
+HandlePausedState:
+        IF_KEY_PRESSED   KEY_P,.resume
+        IF_KEY_PRESSED   KEY_ESCAPE,.title
+        ret
+.resume:
+        mov     byte [gameState],STATE_PLAYING
+        ret
+.title: call    DisplayTitleScreen
+        ret
+
+HandleDyingState:
+        inc     word [deathTimer]
+        mov     ax,[marioVelocityY]
+        add     ax,GRAVITY
+        cmp     ax,MAX_FALL_SPEED
+        jle     near .g
+        mov     ax,MAX_FALL_SPEED
+.g:     mov     [marioVelocityY],ax
+        mov     al,[marioVelocityY]
+        add     [marioPositionYFraction],al
+        mov     al,[marioVelocityY+1]
+        cbw
+        adc     [marioPositionY],ax
+        call    DrawGameScreen
+        call    DisplayGraphicsBuffer
+        cmp     word [deathTimer],PLAYER_DEATH_FRAMES
+        jb      near .r
+        dec     word [lifeCount]
+        jz      near .over
+        mov     byte [gameState],STATE_LIFE_LOST
+        mov     word [stateTimer],0
+        call    ClearKeyboardPressBuffer
+        ret
+.over:  mov     byte [gameState],STATE_GAME_OVER
+        call    ClearKeyboardPressBuffer
+.r:     ret
+
+HandleLifeLostState:
+        inc     word [stateTimer]
+        call    DrawLifeLostScreen
+        call    DisplayGraphicsBuffer
+        cmp     word [stateTimer],LIFE_LOST_FRAMES
+        jb      near .r
+        call    ResetLevelData
+        mov     byte [gameState],STATE_PLAYING
+.r:     ret
+
+HandleWinState:
+        inc     word [gameFrameCount]
+        inc     word [winTimer]
+        cmp     byte [winPhase],0
+        jne     near .walk
+        mov     ax,[marioPositionY]
+        add     ax,3
+        mov     [marioPositionY],ax
+        add     ax,[marioHeight]
+        cmp     ax,144
+        jl      near .draw
+        mov     ax,144
+        sub     ax,[marioHeight]
+        mov     [marioPositionY],ax
+        mov     byte [winPhase],1
+        mov     word [winTimer],0
+        jmp     .draw
+.walk:  cmp     byte [winPhase],1
+        jne     near .wait
+        add     word [marioPositionX],2
+        mov     word [marioVelocityX],0180h
+        mov     ax,[levelFlagColumn]
+        shl     ax,4
+        add     ax,16
+        cmp     [marioPositionX],ax
+        jl      near .still
+        mov     ax,160
+        sub     ax,[marioHeight]
+        mov     [marioPositionY],ax
+.still: cmp     word [marioPositionX],930
+        jb      near .draw
+        mov     byte [marioIsHidden],1
+        mov     byte [winPhase],2
+        mov     word [winTimer],0
+        jmp     .draw
+.wait:  cmp     word [winTimer],30
+        jb      near .draw
+        call    CompleteCurrentLevel
+        ret
+.draw:  call    DrawGameScreen
+        call    DisplayGraphicsBuffer
+        ret
+
+HandleLevelCompleteState:
+        cmp     byte [currentLevelNumber],0 ; LEVEL 2 HOOK
+        je      near HandleLevelOneCompleteState
+        IF_KEY_PRESSED   KEY_ENTER,.go
+        call    DrawLevelCompleteScreen
+        call    DisplayGraphicsBuffer
+        ret
+.go:    call    DisplayTitleScreen
+        ret
+
+HandleGameOverState:
+        IF_KEY_PRESSED   KEY_ENTER,.go
+        call    DrawGameOverScreen
+        call    DisplayGraphicsBuffer
+        ret
+.go:    call    DisplayTitleScreen
+        ret
+
+HandleExitState: ret
+
+gameStateProcedureTable dw HandleTitleState,HandlePlayingState,HandlePausedState,HandleDyingState,HandleLifeLostState,HandleWinState,HandleLevelCompleteState,HandleGameOverState,HandleExitState
+
+enemyStompScoreTable dw 100,200,400,500,800,1000,2000,4000,5000,8000
+flagpoleScoreTable  dw 5000,5000,5000,5000,2000,800,400,400,100,100,100,100
+
+%macro ENT 3
+        db      %1, ENEMY_STATE_WAITING
+        dw      (%2)*16, %3, 0
+        db      0, 0
+        dw      0
+        db      0
+        db      0,0,0
+%endmacro
+
+initialEnemyRecords:
+        ENT     ENEMY_TYPE_GOOMBA,14,144
+        ENT     ENEMY_TYPE_GOOMBA,21,144
+        ENT     ENEMY_TYPE_GOOMBA,23,144
+        ENT     ENEMY_TYPE_GOOMBA,29,144
+        ENT     ENEMY_TYPE_GOOMBA,47,144
+        ENT     ENEMY_TYPE_KOOPA,32,144
+        ENT     ENEMY_TYPE_KOOPA,45,144
+        times   ENEMY_RECORD_COUNT*ENEMY_RECORD_SIZE-7*ENEMY_RECORD_SIZE db 0
+
+originalLevelMap:
+        db "............................................................"
+        db "............................................................"
+        db "........................................................T..."
+        db "........................................................F..."
+        db "........................................................F..."
+        db "........................................................F..."
+        db ".....Q....BMBBB.....ooo.......BBBQ....M........Q....S...F..."
+        db "....................SSS..ooo......ab.....oo........SS...F..."
+        db "..................ab..............cd........oo....SSS...F..."
+        db "............................................................"
+        db "GGGGGGGGGGGGGGGGGGGGGGGGG...GGGGGGGGGGGGG..GGGGGGGGGGGGGGGGG"
+        db "GGGGGGGGGGGGGGGGGGGGGGGGG...GGGGGGGGGGGGG..GGGGGGGGGGGGGGGGG"
+
+; ============================================================
+; GAME VARIABLES AND BUFFERS
+; ============================================================
+
+frameBufferSegment    dw 0
+originalTimerInterruptVector    dd 0
+originalKeyboardInterruptVector    dd 0
+timerTickCount    dw 0
+previousTimerTick dw 0
+timerTickAccumulator      dw 0
+extendedKeyboardKeyFlag   db 0
+gameState    db 0
+menuSelection  db 0
+gameFrameCount dw 0
+marioPositionX       dw 32
+marioPositionXFraction      db 0
+marioPositionY       dw 144
+marioPositionYFraction      db 0
+marioVelocityX       dw 0
+marioVelocityY       dw 0
+marioHeight       dw 16
+marioFacingDirection     db 0
+marioIsOnGround db 0
+marioPowerForm     db 0
+marioHealth       db 1
+playerInvulnerabilityTimer   dw 0
+enemyStompChain    db 0
+jumpKeyLatch   db 0
+previousMarioFeetPosition    dw 0
+marioDeathRequested db 0
+levelFlagFound db 0
+levelFlagColumn  dw 0
+marioIsHidden    db 0
+cameraPositionX     dw 0
+playerScore    dd 0
+previousLevelScore dd 0
+scoreBonus    dw 0
+coinCount    dw 0
+lifeCount    dw 3
+timeLeft dw 300
+secondTickCounter   db 0
+deathTimer   dw 0
+stateTimer   dw 0
+winTimer   dw 0
+winPhase   db 0
+keyboardKeyState     times 128 db 0
+keyboardKeyPress     times 128 db 0
+characterFontBuffer  times 1024 db 0
+levelTileMap   times LEVEL_WIDTH*LEVEL_HEIGHT db 0
+enemyRecords     times ENEMY_RECORD_COUNT*ENEMY_RECORD_SIZE db 0
+
+; ============================================================
+; LEVEL 2: MAP, ENEMIES AND LOADING SYSTEM
+; ============================================================
+
+currentLevelNumber  db 0                ; 0 = level 1, 1 = level 2
+
+; Called at the end of ResetLevelData (every level start / life restart).
+; Level 1: only makes sure the world text says 1-1 (no visible change).
+; Level 2: replaces the level-1 map and enemies with the level-2 ones.
+
+ApplyCurrentLevelData:
+        pusha
+        mov     al,'1'
+        cmp     byte [currentLevelNumber],0
+        je      near .world
+        mov     al,'2'
+.world: mov     [textWorldNumber+2],al
+        mov     [textWorldOneOne+8],al
+        cmp     byte [currentLevelNumber],0
+        je      near .done
+        mov     si,level2MapLetters
+        mov     di,levelTileMap
+        mov     cx,LEVEL_WIDTH*LEVEL_HEIGHT
+.tile:  lodsb
+        push    cx
+        push    di
+        mov     di,levelCharacterMap
+        mov     cx,16
+        repne   scasb
+        mov     al,15
+        sub     al,cl
+        pop     di
+        pop     cx
+        stosb
+        loop    .tile
+        mov     si,level2EnemyRecords
+        mov     di,enemyRecords
+        mov     cx,ENEMY_RECORD_COUNT*ENEMY_RECORD_SIZE/2
+        rep     movsw
+.done:  popa
+        ret
+
+; Level 1 finished: Enter continues to level 2 (score, coins, lives are kept).
+
+HandleLevelOneCompleteState:
+        IF_KEY_PRESSED   KEY_ENTER,.next
+        call    DrawLevelCompleteScreen
+        call    DisplayGraphicsBuffer
+        ret
+.next:  jmp     StartNextLevel
+
+StartNextLevel:
+        mov     byte [currentLevelNumber],1
+        call    ResetLevelData
+        mov     byte [gameState],STATE_PLAYING
+        call    ClearKeyboardPressBuffer
+        ret
+
+; Level 2 map: same size and same ending (pole, castle) as level 1.
+; Letters are converted to tile codes when the level is loaded.
+
+level2MapLetters:
+        db "............................................................"
+        db "............................................................"
+        db "........................................................T..."
+        db "........................................................F..."
+        db "...................................ooooo................F..."
+        db "........................................................F..."
+        db "......BMB..........................BQBMB............S...F..."
+        db "...................ooo..ab....Sooo........ooo......SS...F..."
+        db "............ab..........cd...SS.........ab........SSS...F.KK"
+        db "............cd..........cd..SSS.........cd........SSS...S.DK"
+        db "GGGGGGGGGGGGGGGGGGG...GGGGGGGGG...GGGGGGGG...GGGGGGGGGGGGGGG"
+        db "GGGGGGGGGGGGGGGGGGG...GGGGGGGGG...GGGGGGGG...GGGGGGGGGGGGGGG"
+
+; Level 2 enemies: type, column, y. The first 8 records are level enemies.
+
+level2EnemyRecords:
+        ENT     ENEMY_TYPE_GOOMBA,10,144
+        ENT     ENEMY_TYPE_GOOMBA,16,144
+        ENT     ENEMY_TYPE_GOOMBA,27,144
+        ENT     ENEMY_TYPE_GOOMBA,36,144
+        ENT     ENEMY_TYPE_KOOPA,38,144
+        ENT     ENEMY_TYPE_GOOMBA,46,144
+        ENT     ENEMY_TYPE_KOOPA,48,144
+        times   ENEMY_RECORD_COUNT*ENEMY_RECORD_SIZE-7*ENEMY_RECORD_SIZE db 0
